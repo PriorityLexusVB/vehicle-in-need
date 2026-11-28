@@ -81,6 +81,28 @@ describe('Allocation 112 format (Nov 2026)', () => {
     expect(unknown.warnings.join(' ')).toContain('9999A');
   });
 
+  it('reads a row whose CC is blank and a row whose PI is a letter other than Y or Z', () => {
+    // Allocation 111 (Nov 5, 2026) rows 17 and 41 as printed: row 17 has no CC or PI, row 41 has PI "E".
+    const rows = [
+      '11/05/2026 Toyota District Manager Allocation Application District:06 04:46:44 PM Allocation Status By Dealer',
+      'Allocation#: 111',
+      'Dealer: 64506-PRIORITY LEXUS VIRGNA BCH',
+      '17 111 9411A VC50A208 08X5-21 03075 Y DK NW PB D5 GN 2T 12-15',
+      '( RX 350 AWD 5-DOOR SUV 4X4 )',
+      '( NIGHTFALL MICA )',
+      '41 111 9706A V145CO11 5 E 0M09-20 03409 N DK GF ML OP T2 TC TQ TX D5 3J 59 87 11-14',
+      '( GX 550 5-DR OVERTRAIL PLUS )',
+      '( NORI GREEN PEARL W/ BLACK ROOF )',
+    ].join('\n');
+    for (const parsed of [parseAllocationSource(rows), parseFunctions(rows)]) {
+      expect(parsed.warnings).toEqual([]);
+      expect(parsed.vehicles.map((v) => [v.sourceCode, v.bos, v.arrival])).toEqual([
+        ['9411A', 'Y', '2026-12-15'],
+        ['9706A', 'N', '2026-11-14'],
+      ]);
+    }
+  });
+
   it('produces identical records in the Cloud Function copy of the parser', () => {
     const fromFunctions = parseFunctions(ALLOCATION_112_EXCERPT);
     expect(fromFunctions.vehicles).toEqual(result.vehicles);

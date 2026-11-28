@@ -14,6 +14,13 @@ import { onRequest } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { parseAllocationSource, AllocationVehicle } from "./allocationParser.js";
 import { PDFParse } from "pdf-parse";
+import {
+  checkOcrAllocation,
+  metadataAccessToken,
+  ocrPdfWithVision,
+  rebuildAllocationText,
+  RebuiltAllocation,
+} from "./allocationOcr.js";
 
 const allocationApiKey = defineSecret("ALLOCATION_API_KEY");
 
@@ -47,12 +54,22 @@ export const processAllocationEmail = onRequest(
     try {
       // Resolve PDF text — prefer base64 (server-side extraction), fall back to pre-extracted text
       let resolvedText: string;
+      let ocr: RebuiltAllocation | null = null;
       if (pdfBase64) {
         const buffer = Buffer.from(pdfBase64, "base64");
         const parser = new PDFParse({ data: buffer });
         const parsed = await parser.getText();
         resolvedText = parsed.text;
         console.log(`[processAllocationEmail] Extracted ${resolvedText.length} chars from base64 PDF`);
+        // "Print to PDF" files are pictures of the pages with no text inside: read them with OCR.
+        if (!resolvedText || resolvedText.trim().length < 50) {
+          const pages = await ocrPdfWithVision(buffer, () => metadataAccessToken());
+          ocr = rebuildAllocationText(pages);
+          resolvedText = ocr.text;
+          console.log(
+            `[processAllocationEmail] No text layer; OCR read ${pages.length} page(s), ${ocr.rows.length} row(s), ${resolvedText.length} chars`,
+          );
+        }
       } else {
         resolvedText = pdfText as string;
         console.log(`[processAllocationEmail] Using pre-extracted pdfText (${resolvedText.length} chars)`);
@@ -74,6 +91,20 @@ export const processAllocationEmail = onRequest(
       }
 
       const { reportDate, vehicles, summary, itemCount } = parsed;
+
+      // An OCR read is only published when every check passes; otherwise it stays off the board
+      // and the watcher emails an alert, exactly as for any unreadable report.
+      if (ocr) {
+        const problems = checkOcrAllocation(ocr, parsed);
+        if (problems.length > 0) {
+          console.warn("[processAllocationEmail] OCR result failed checks:", problems);
+          res.status(422).json({
+            error: `This allocation is a scanned PDF and could not be read reliably, so it was not put on the board (${problems.join("; ")}). Add it with Update Allocation.`,
+            problems,
+          });
+          return;
+        }
+      }
 
       console.log(`[processAllocationEmail] Parsed ${itemCount} vehicles, ${parsed.warnings.length} warning(s)`);
       if (parsed.warnings.length > 0) {
@@ -131,6 +162,7 @@ export const processAllocationEmail = onRequest(
         })),
         isLatest: true,
         source: "email-automation",
+        textSource: ocr ? "ocr" : "pdf-text",
         emailSubject: subject || null,
         parserWarnings: parsed.warnings.length > 0 ? parsed.warnings : null,
         // TTL: auto-delete after 90 days (Firestore TTL policy on this field)
@@ -146,6 +178,7 @@ export const processAllocationEmail = onRequest(
         vehicleCount: vehicles.length,
         reportDate,
         snapshotId: newRef.id,
+        textSource: ocr ? "ocr" : "pdf-text",
         warnings: parsed.warnings.length > 0 ? parsed.warnings : undefined,
       });
     } catch (error) {

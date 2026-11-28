@@ -30,11 +30,11 @@ const GRADE_PATTERN = /(f\s*sport\s*performance|f\s*sport|luxury|premium|base|ov
 // Example row start: "1 022 9353F TS12I666 8 Y 0223-01 01728 ..."
 // Allow optional leading row number and serial variants that include hyphens.
 const TOYOTA_DM_ROW_START_PATTERN =
-  /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+\d+\b/;
+  /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}(?:\s+\d+)?\b/;
 // PDF extraction can drift separators and spacing in the color token.
 const TOYOTA_DM_COLOR_TOKEN_PATTERN = /\b([0-9A-Z]{3,4})\s*[-/]\s*([0-9A-Z]{2,4})\b/;
 const TOYOTA_DM_BOS_PATTERN =
-  /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+\d+\s+(?:[YNZ]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+([YN])\b/;
+  /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+(?:\d+\s+)?(?:[A-Z]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+([YN])\b/;
 
 const SOURCE_CODE_PATTERN = /\b(\d{4}[A-Z]?)\b/;
 const SOURCE_CODE_SPLIT_PATTERN = /\b(\d{4})\s*[- ]\s*([A-Z])\b/;
@@ -1069,7 +1069,7 @@ function detectToyotaDMOptionsFromRow(block: AllocationBlock): {
   }
 
   const optionsMatch = block.rowLineUpper.match(
-    /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+\d+\s+(?:[YNZ]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+[YN]\s+(.+)$/,
+    /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+(?:\d+\s+)?(?:[A-Z]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+[YN]\s+(.+)$/,
   );
   if (!optionsMatch?.[1]) {
     return { factoryAccessories: [], postProductionOptions: [] };
