@@ -107,6 +107,36 @@ describe("OCR of text-less allocation PDFs", () => {
     expect(problemsFor(misread).join(" ")).toMatch(/Paint 1L2 is .* on one row and .* on another/);
   });
 
+  it("refuses an unsure word in the model description, which decides model and grade", () => {
+    const unsure = edit(loadPages("112"), (w) => (w.t === "TX" ? { ...w, c: 0.4 } : w));
+    expect(problemsFor(unsure).join(" ")).toMatch(/Row 6: OCR not sure of a key value/);
+  });
+
+  it("treats a word with no confidence score as unsure", () => {
+    const noScores = edit(loadPages("112"), (w) => ({ t: w.t, x: w.x, x1: w.x1, y0: w.y0, y1: w.y1 }));
+    const problems = problemsFor(noScores).join(" ");
+    expect(problems).toMatch(/OCR not sure of a key value/);
+    expect(problems).toMatch(/OCR not sure of the report date or allocation number/);
+  });
+
+  it("refuses an unsure report date in the page heading", () => {
+    const unsure = edit(loadPages("112"), (w) => (w.t === "11/18/2026" ? { ...w, c: 0.5 } : w));
+    expect(problemsFor(unsure).join(" ")).toMatch(/Page 1: OCR not sure of the report date or allocation number/);
+  });
+
+  it("refuses one model number that reads as two different models", () => {
+    // Rows 9-12 are all 9401A "RX 350 5-DOOR SUV 4X2"; misread the first one as an RX 500h.
+    const pages = loadPages("112");
+    const row9 = pages[0].find((w) => w.t === "V147CR61")!;
+    let changed = false;
+    const misread = edit(pages, (w) => {
+      if (!changed && w.t === "350" && w.y0 > row9.y0 && w.y0 < row9.y0 + 0.02) { changed = true; return { ...w, t: "500h" }; }
+      return w;
+    });
+    expect(changed).toBe(true);
+    expect(problemsFor(misread).join(" ")).toMatch(/Model 9401A reads as .* on one row and .* on another/);
+  });
+
   it("refuses a report dated in the future", () => {
     const future = edit(loadPages("112"), (w) => (w.t === "11/18/2026" ? { ...w, t: "12/18/2026" } : w));
     expect(problemsFor(future)).toContain("Report date 2026-12-18 is in the future");

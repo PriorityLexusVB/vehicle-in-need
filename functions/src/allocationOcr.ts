@@ -41,7 +41,7 @@ export interface RebuiltAllocation {
   pageIssues: string[];
 }
 
-/** Words that become board values (model, paint, color, BOS, arrival) must be read at least this surely. */
+/** Words that become board values (model number and description, paint, color, BOS, arrival) must be read at least this surely. */
 export const MIN_KEY_CONFIDENCE = 0.8;
 
 // Vision sometimes returns look-alike letters from other alphabets (e.g. Cherokee "Ꮓ" for "Z").
@@ -79,6 +79,8 @@ export function wordsFromVisionPage(fullTextAnnotation: any): OcrWord[] {
 }
 
 const yc = (w: OcrWord) => (w.y0 + w.y1) / 2;
+const isValueWord = (w: OcrWord) => /[A-Z0-9]/i.test(w.t);
+const lowestConfidence = (words: OcrWord[]) => Math.min(1, ...words.filter(isValueWord).map((w) => w.c ?? 0));
 const inReadingOrder = (words: OcrWord[]) =>
   [...words].sort((a, b) => (Math.abs(yc(a) - yc(b)) > 0.004 ? yc(a) - yc(b) : a.x - b.x)).map((w) => w.t);
 const tidy = (s: string) =>
@@ -129,8 +131,20 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
     }
     pagesWithHeader++;
 
-    const preamble = groupIntoLines(words.filter((w) => yc(w) < hy - 0.004));
+    const preambleWords = words.filter((w) => yc(w) < hy - 0.004);
+    const preamble = groupIntoLines(preambleWords);
     out.push(...preamble);
+    const dateWords = preambleWords.filter((w) => /^\d{1,2}\/\d{1,2}\/\d{2,4}$/.test(w.t));
+    const allocLabel = preambleWords.find((w) => /^Allocation/.test(w.t) && !/Application/.test(w.t));
+    const allocDigits = allocLabel
+      ? preambleWords.filter((w) => /^\d{2,4}$/.test(w.t) && Math.abs(yc(w) - yc(allocLabel)) < 0.006 && w.x > allocLabel.x)
+      : [];
+    if (dateWords.length === 0) pageIssues.push(`Page ${pageNo}: report date not found in the heading`);
+    if (allocDigits.length === 0) pageIssues.push(`Page ${pageNo}: allocation number not found in the heading`);
+    const headingConfidence = lowestConfidence([...dateWords, ...allocDigits]);
+    if (headingConfidence < MIN_KEY_CONFIDENCE) {
+      pageIssues.push(`Page ${pageNo}: OCR not sure of the report date or allocation number (confidence ${headingConfidence.toFixed(2)})`);
+    }
     const pageAlloc = (preamble.join(" ").match(/Allocation\s*#\s*:?\s*(\d{2,4})/) ?? [])[1] ?? "";
     if (pageAlloc && !allocationNumber) allocationNumber = pageAlloc;
 
@@ -209,10 +223,8 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
       if (!seqBos.some((w) => /^\d{4,5}$/.test(w.t))) issues.push("sequence number not read");
 
       const locWord = [...g.tail].sort((p, q) => p.x - q.x)[0];
-      const keyWords = [a, ...g.color, ...color, ...bosWords, ...(locWord ? [locWord] : [])];
-      const minKeyConfidence = Math.min(
-        ...keyWords.filter((w) => /[A-Z0-9]/i.test(w.t)).map((w) => w.c ?? 1),
-      );
+      const keyWords = [a, ...desc, ...g.color, ...color, ...bosWords, ...(locWord ? [locWord] : [])];
+      const minKeyConfidence = lowestConfidence(keyWords);
 
       const tail = inReadingOrder(g.tail);
       const tailMore = inReadingOrder(tailCont);
@@ -271,6 +283,15 @@ export function checkOcrAllocation(
   });
   const noColor = parsed.vehicles.filter((v) => !v.color || !/^[0-9A-Z]{3} \S/.test(v.color)).length;
   if (noColor > 0) problems.push(`${noColor} car(s) without a paint code and color name`);
+  // One model number must mean the same model and grade on every row.
+  const modelBySource = new Map<string, string>();
+  for (const v of parsed.vehicles) {
+    if (!v.sourceCode) continue;
+    const model = `${v.code} ${v.grade}`;
+    const seen = modelBySource.get(v.sourceCode);
+    if (seen === undefined) modelBySource.set(v.sourceCode, model);
+    else if (seen !== model) problems.push(`Model ${v.sourceCode} reads as "${seen}" on one row and "${model}" on another`);
+  }
   // The same paint code must carry the same color name on every row.
   const nameByPaint = new Map<string, string>();
   for (const v of parsed.vehicles) {
