@@ -4,7 +4,7 @@ import MatchPreviewModal from "./MatchPreviewModal";
 import { ACTIVE_STATUS_OPTIONS, isActiveStatus, isSecuredStatus, isAllocationLinkable } from "../constants";
 import { ChevronDownIcon } from "./icons/ChevronDownIcon";
 import { CheckCircleIcon } from "./icons/CheckCircleIcon";
-import { carStatusOf, daysSinceOrder, hasUnconfirmedLink, LONG_WAIT_DAYS } from "../src/utils/carStatus";
+import { carStatusOf, daysSinceOrder, LONG_WAIT_DAYS } from "../src/utils/carStatus";
 import StatusBadge from "./StatusBadge";
 import { TrashIcon } from "./icons/TrashIcon";
 import { UndoIcon } from "./icons/UndoIcon";
@@ -67,8 +67,6 @@ interface OrderCardProps {
   matchSummary?: OrderMatchSummary;
   allocationVehicles?: AllocationVehicle[];
   linkedVehicleIds?: Set<string>;
-  /** vehicle_links-confirmed ids; null/undefined while links load or fail (then the order's own link is trusted). */
-  confirmedLinkIds?: ReadonlySet<string> | null;
   latestModelNumberTotals?: LatestModelNumberTotals | null;
   allocationSnapshotStatus?: "loading" | "ready" | "missing" | "error";
   allocationClaimsStatus?: "loading" | "ready" | "error";
@@ -96,7 +94,6 @@ const OrderCard: React.FC<OrderCardProps> = ({
   matchSummary,
   allocationVehicles,
   linkedVehicleIds,
-  confirmedLinkIds,
   latestModelNumberTotals,
   allocationSnapshotStatus,
   allocationClaimsStatus,
@@ -222,8 +219,7 @@ const OrderCard: React.FC<OrderCardProps> = ({
   // Check if order is secured (includes legacy Received/Delivered states)
   const isSecured = isSecuredStatus(order.status);
   const isActive = !isSecured;
-  const carStatus = carStatusOf(order, confirmedLinkIds);
-  const unconfirmedLink = hasUnconfirmedLink(order, confirmedLinkIds);
+  const carStatus = carStatusOf(order);
 
   // Format model number once for conditional rendering
   const modelNumberDisplay = formatModelNumber(order);
@@ -274,28 +270,19 @@ const OrderCard: React.FC<OrderCardProps> = ({
   let carCell: React.ReactNode = (
     <p className="text-xs text-stone-500"><span aria-hidden="true">&mdash;</span><span className="sr-only">Nothing yet</span></p>
   );
-  if (isSecured && order.securedVehicleInfo) {
-    // Secured: show which car fulfilled the order (the live link slot is freed on secure).
-    carCell = <p className="break-words text-xs leading-snug text-stone-600">{order.securedVehicleInfo}</p>;
-  } else if (carStatus === "got") {
-    // "Did we get the car?" — the loudest fact on the row (Rob, 2026-11-28).
+  if (carStatus === "got") {
+    // "Did we get the car?" Got = secured, incoming or on the ground (Rob, 2026-11-28).
     carCell = (
       <>
         <p className="flex items-center gap-1.5 whitespace-nowrap text-sm font-black uppercase tracking-[0.06em] text-emerald-700" data-testid="order-card-car-status">
           <CheckCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
           Got the car
         </p>
-        {order.allocatedVehicleInfo && (
-          <p className="mt-1 text-xs leading-snug text-stone-600">
-            {order.allocatedVehicleInfo.split(" - ").map((part, i) => (
-              <React.Fragment key={i}>{i > 0 && " · "}<span className="whitespace-nowrap">{part}</span></React.Fragment>
-            ))}
-          </p>
+        {order.securedVehicleInfo && (
+          <p className="mt-1 break-words text-xs leading-snug text-stone-600">{order.securedVehicleInfo}</p>
         )}
       </>
     );
-  } else if (isSecured) {
-    // Secured with no recorded car: keep the dash.
   } else if (carStatus === "exchange") {
     carCell = (
       <>
@@ -304,11 +291,6 @@ const OrderCard: React.FC<OrderCardProps> = ({
           <p className="mt-1 break-words text-xs leading-snug text-stone-600">
             {order.dxDealerName && <span className="block font-semibold text-stone-800">From {order.dxDealerName}</span>}
             {order.dxExpectedArrival && <span className="block tabular-nums">Expected {order.dxExpectedArrival}</span>}
-          </p>
-        )}
-        {unconfirmedLink && (
-          <p className="mt-1 text-xs font-semibold leading-snug text-amber-700" data-testid="order-card-stale-link">
-            Linked car not found on the Allocation Board
           </p>
         )}
       </>
@@ -323,11 +305,6 @@ const OrderCard: React.FC<OrderCardProps> = ({
         >
           {longWait ? `Waiting ${daysWaiting} days` : "Waiting"}
         </p>
-        {unconfirmedLink && (
-          <p className="mt-1 text-xs font-semibold leading-snug text-amber-700" data-testid="order-card-stale-link">
-            Linked car not found on the Allocation Board
-          </p>
-        )}
         {isAllocationLinkable(order.status) && (
           <p className="mt-1 text-xs font-medium leading-snug text-stone-600" data-testid="order-card-availability">
             {allocationFact}
@@ -530,8 +507,8 @@ const OrderCard: React.FC<OrderCardProps> = ({
       id={`order-${order.id}`}
       className={`rounded-2xl border-l-4 ring-1 transition-all duration-300 ${
         isSecured
-          ? "bg-stone-100/70 ring-stone-200 border-l-transparent"
-          : `bg-white shadow-card ring-stone-950/5 hover:ring-stone-950/15 ${carStatus === "got" ? "border-l-emerald-600" : "border-l-transparent"}`
+          ? "bg-white/80 ring-stone-950/5 border-l-emerald-600"
+          : `bg-white shadow-card ring-stone-950/5 hover:ring-stone-950/15 border-l-transparent`
       }`}
     >
       <div

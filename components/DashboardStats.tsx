@@ -1,12 +1,13 @@
 import React from 'react';
-import type { CarStatusSummary } from '../src/utils/carStatus';
+import type { OpenOrderSummary } from '../src/utils/carStatus';
 import { LONG_WAIT_DAYS } from '../src/utils/carStatus';
 
 /*
- * Manager Dashboard headline: "Did we get the car?" (Rob, 2026-11-27/28).
- * Every active order is in exactly one bucket (see src/utils/carStatus.ts), so
- * the three numbers always add up to the active count and never repeat it.
- * The per-model received/linked strip lives on the Allocation Board.
+ * Manager Dashboard headline: "Did we get the car?" (Rob, 2026-11-28).
+ * Got the car = the order is secured (incoming or on the ground). Linking plays
+ * no part. The data has no secured date, so "Got the car" counts secured orders
+ * placed in the last 30 days (the same window the old "Secured 30d" box used).
+ * Dealer exchange + Still waiting always add up to the open orders.
  */
 
 interface CellProps {
@@ -26,13 +27,13 @@ const Cell: React.FC<CellProps> = ({ label, value, valueClass, hint, testId }) =
 );
 
 interface DashboardStatsProps {
-  summary: CarStatusSummary;
-  securedLast30Days: number;
+  summary: OpenOrderSummary;
+  /** Secured orders placed in the last 30 days. */
+  gotLast30Days: number;
 }
 
-const DashboardStats: React.FC<DashboardStatsProps> = ({ summary, securedLast30Days }) => {
-  const { active, got, exchange, waiting, waitingLong } = summary;
-  const pct = (n: number) => (active > 0 ? `${(n / active) * 100}%` : '0%');
+const DashboardStats: React.FC<DashboardStatsProps> = ({ summary, gotLast30Days }) => {
+  const { open, exchange, waiting, waitingLong } = summary;
 
   return (
     <section className="mb-6" aria-labelledby="dashboard-car-status-title" data-testid="dashboard-car-status">
@@ -41,46 +42,38 @@ const DashboardStats: React.FC<DashboardStatsProps> = ({ summary, securedLast30D
           Did we get the car?
         </h2>
         <p className="text-xs tabular-nums text-stone-500 sm:text-sm">
-          <span className="font-semibold text-stone-900">{active}</span> active orders ·{' '}
-          <span className="font-semibold text-stone-900">{securedLast30Days}</span> delivered in the last 30 days
+          <span className="font-semibold text-stone-900">{open}</span> open {open === 1 ? 'order still needs' : 'orders still need'} a car
         </p>
       </div>
 
-      <div className="overflow-hidden rounded-2xl bg-white shadow-card ring-1 ring-stone-950/5">
-        {/* Share of active orders in each bucket: deeper green = closer to delivery. */}
-        <div className="flex h-1.5 w-full bg-stone-100" aria-hidden="true" data-testid="dashboard-car-status-bar">
-          <span className="h-full bg-emerald-600" style={{ width: pct(got) }} />
-          <span className="h-full bg-emerald-300" style={{ width: pct(exchange) }} />
-        </div>
-        <div className="grid grid-cols-3 divide-x divide-stone-100">
-          <Cell
-            testId="dashboard-got-car"
-            label="Got the car"
-            value={got}
-            valueClass="text-emerald-700"
-            hint="Car linked to the order"
-          />
-          <Cell
-            testId="dashboard-exchange"
-            label="Dealer exchange"
-            value={exchange}
-            valueClass="text-stone-950"
-            hint="Sourcing from another dealer"
-          />
-          <Cell
-            testId="dashboard-waiting"
-            label="Still waiting"
-            value={waiting}
-            valueClass="text-stone-950"
-            hint={
-              waitingLong > 0 ? (
-                <span className="font-bold text-amber-700">{waitingLong} over {LONG_WAIT_DAYS} days</span>
-              ) : (
-                <>None over {LONG_WAIT_DAYS} days</>
-              )
-            }
-          />
-        </div>
+      <div className="grid grid-cols-3 divide-x divide-stone-100 overflow-hidden rounded-2xl bg-white shadow-card ring-1 ring-stone-950/5">
+        <Cell
+          testId="dashboard-got-car"
+          label="Got the car"
+          value={gotLast30Days}
+          valueClass="text-emerald-700"
+          hint="Secured · orders from the last 30 days"
+        />
+        <Cell
+          testId="dashboard-exchange"
+          label="Dealer exchange"
+          value={exchange}
+          valueClass="text-stone-950"
+          hint="Sourcing from another dealer"
+        />
+        <Cell
+          testId="dashboard-waiting"
+          label="Still waiting"
+          value={waiting}
+          valueClass="text-stone-950"
+          hint={
+            waitingLong > 0 ? (
+              <span className="font-bold text-amber-700">{waitingLong} over {LONG_WAIT_DAYS} days</span>
+            ) : (
+              <>None over {LONG_WAIT_DAYS} days</>
+            )
+          }
+        />
       </div>
     </section>
   );

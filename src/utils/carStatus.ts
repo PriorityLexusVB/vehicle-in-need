@@ -3,40 +3,22 @@ import { OrderStatus } from "../../types";
 import { isSecuredStatus } from "../../constants";
 
 /**
- * "Did we get the car?" — the one question the manager Dashboard answers first
- * (Rob, 2026-11-27/28). Each active order is in exactly one state:
- *  - got:      a specific allocated car is linked to the order AND the board's
- *              vehicle_links set confirms that link (when that set is known)
- *  - exchange: the car is being sourced by dealer exchange (status Dealer
- *              Exchange, or exchange details recorded on the order)
- *  - waiting:  neither yet
- * Secured/delivered orders are "secured" and are not counted as open.
- *
- * `confirmedLinkIds` is the vehicle_links-backed set the Allocation Board uses.
- * Pass it only once links have loaded without error; when omitted, the order's
- * own allocatedVehicleId is trusted (stale/orphan links cannot be detected).
+ * "Did we get the car?" (Rob, 2026-11-28): "WE DONT NEED TO LINK - BUT GOT CAR
+ * MEANS ITS SECURED - EITHER INCOMING OR GROUND".
+ *  - got:      the order is secured (Secured / Received / Delivered)
+ *  - exchange: open order being sourced by dealer exchange (status Dealer Exchange)
+ *  - waiting:  any other open order (Factory Order, Locate)
+ * Allocation links play no part. The data stores no secured date and no
+ * incoming-vs-on-the-ground flag, so "got" cannot be split further yet.
  */
-export type CarStatus = "got" | "exchange" | "waiting" | "secured";
+export type CarStatus = "got" | "exchange" | "waiting";
 
 export const LONG_WAIT_DAYS = 30;
 
-type CarStatusFields = Pick<Order, "status" | "allocatedVehicleId" | "dxDealerName" | "dxExpectedArrival">;
-
-export function carStatusOf(order: CarStatusFields, confirmedLinkIds?: ReadonlySet<string> | null): CarStatus {
-  if (isSecuredStatus(order.status)) return "secured";
-  if (order.allocatedVehicleId && (!confirmedLinkIds || confirmedLinkIds.has(order.allocatedVehicleId))) return "got";
-  if (order.status === OrderStatus.DealerExchange || order.dxDealerName || order.dxExpectedArrival) return "exchange";
+export function carStatusOf(order: Pick<Order, "status">): CarStatus {
+  if (isSecuredStatus(order.status)) return "got";
+  if (order.status === OrderStatus.DealerExchange) return "exchange";
   return "waiting";
-}
-
-/** True when the order names a linked car that the board does not recognize (stale/orphan link). */
-export function hasUnconfirmedLink(order: CarStatusFields, confirmedLinkIds?: ReadonlySet<string> | null): boolean {
-  return Boolean(
-    !isSecuredStatus(order.status) &&
-      order.allocatedVehicleId &&
-      confirmedLinkIds &&
-      !confirmedLinkIds.has(order.allocatedVehicleId),
-  );
 }
 
 /** Whole days since an order date stored as YYYY-MM-DD (local). Null when unparseable or in the future. */
@@ -49,32 +31,26 @@ export function daysSinceOrder(date: string | undefined, now: Date = new Date())
   return days >= 0 ? days : null;
 }
 
-export function isLongWait(order: Pick<Order, "date">, now: Date = new Date()): boolean {
-  const days = daysSinceOrder(order.date, now);
-  return days !== null && days >= LONG_WAIT_DAYS;
-}
-
-export interface CarStatusSummary {
-  active: number;
-  got: number;
+export interface OpenOrderSummary {
+  /** Open (not secured) orders — they still need a car. */
+  open: number;
   exchange: number;
   waiting: number;
-  /** Waiting (no confirmed car, no exchange) for LONG_WAIT_DAYS or more. Subset of `waiting`. */
+  /** Waiting LONG_WAIT_DAYS or more since the order date. Subset of `waiting`. */
   waitingLong: number;
 }
 
-export function summarizeCarStatus(
-  orders: Order[],
-  confirmedLinkIds?: ReadonlySet<string> | null,
-  now: Date = new Date(),
-): CarStatusSummary {
-  const s: CarStatusSummary = { active: 0, got: 0, exchange: 0, waiting: 0, waitingLong: 0 };
+export function summarizeOpenOrders(orders: Order[], now: Date = new Date()): OpenOrderSummary {
+  const s: OpenOrderSummary = { open: 0, exchange: 0, waiting: 0, waitingLong: 0 };
   for (const order of orders) {
-    const status = carStatusOf(order, confirmedLinkIds);
-    if (status === "secured") continue;
-    s.active++;
+    const status = carStatusOf(order);
+    if (status === "got") continue;
+    s.open++;
     s[status]++;
-    if (status === "waiting" && isLongWait(order, now)) s.waitingLong++;
+    if (status === "waiting") {
+      const days = daysSinceOrder(order.date, now);
+      if (days !== null && days >= LONG_WAIT_DAYS) s.waitingLong++;
+    }
   }
   return s;
 }

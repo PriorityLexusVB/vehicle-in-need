@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import OrderList from "../OrderList";
 import { Order, OrderStatus, AppUser } from "../../types";
@@ -62,7 +62,7 @@ describe("OrderList", () => {
     vi.clearAllMocks();
   });
 
-  it("shows manager column headings, deposit, days waiting and the linked car", () => {
+  it("shows manager column headings, deposit, days waiting; a linked open order is still waiting", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2024, 0, 25, 12));
     try {
@@ -85,12 +85,31 @@ describe("OrderList", () => {
       expect(headings).toHaveTextContent("Deposit");
       expect(screen.getByTestId("order-card-days-waiting")).toHaveTextContent("10 days ago");
       expect(screen.getByText("$2,500")).toBeInTheDocument();
-      expect(screen.getByTestId("order-card-car-status")).toHaveTextContent("Got the car");
-      expect(screen.getByText("Caviar")).toBeInTheDocument();
-      expect(screen.queryByTestId("order-card-availability")).not.toBeInTheDocument();
+      // Got the car means secured (Rob, 2026-11-28); a link alone does not count.
+      expect(screen.getByTestId("order-card-car-status")).toHaveTextContent("Waiting");
+      expect(screen.getByTestId("order-card-car-status")).not.toHaveTextContent("Got the car");
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it("a secured order reads Got the car with the car that filled it", () => {
+    render(
+      <OrderList
+        orders={[{
+          ...mockOrders[0],
+          status: OrderStatus.Delivered,
+          securedVehicleInfo: "RX350 - Caviar - 2026-12-09",
+        }]}
+        onUpdateStatus={mockOnUpdateStatus}
+        onUpdateOrderDetails={mockOnUpdateOrderDetails}
+        onDeleteOrder={mockOnDeleteOrder}
+        currentUser={mockManagerUser}
+      />,
+    );
+    fireEvent.click(screen.getByRole("tab", { name: /secured history/i }));
+    expect(screen.getByTestId("order-card-car-status")).toHaveTextContent("Got the car");
+    expect(screen.getByText("RX350 - Caviar - 2026-12-09")).toBeInTheDocument();
   });
 
   it("orders the wide-screen cells to match the column headings", () => {

@@ -46,7 +46,7 @@ import { UploadIcon } from "./components/icons/UploadIcon";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { subscribeLatestAllocationSnapshot } from "./services/allocationService";
 import { AllocationSnapshot } from "./src/utils/allocationTypes";
-import { summarizeCarStatus } from "./src/utils/carStatus";
+import { summarizeOpenOrders } from "./src/utils/carStatus";
 import { buildLatestModelNumberTotals } from "./src/utils/allocationModelNumberTotals";
 import { computeOrderMatchSummaries, OrderMatchSummary } from "./src/utils/orderMatchSummary";
 import { CURRENT_DX_SOURCE, fetchDxSheetWithMetadata } from "./src/utils/dxSheetParser";
@@ -1005,13 +1005,8 @@ const App: React.FC = () => {
   );
 
   // Dashboard headline: did we get the car? (got / on the way / still waiting).
-  // Count a car as got only when the board's vehicle_links confirm the link
-  // (stale/orphan order links fall back to waiting); trust the order while links load.
-  const confirmedLinkIds = linksLoading || linksError ? null : linkedVehicleIds;
-  const carSummary = useMemo(
-    () => summarizeCarStatus(orders, confirmedLinkIds),
-    [orders, confirmedLinkIds],
-  );
+  // Did we get the car? Got = secured; open orders split into exchange / waiting.
+  const openOrderSummary = useMemo(() => summarizeOpenOrders(orders), [orders]);
 
   const latestModelNumberTotals = useMemo(
     () => linksLoading || linksError
@@ -1104,7 +1099,7 @@ const App: React.FC = () => {
             element={
               user.isManager ? (
                 <div>
-                  <DashboardStats summary={carSummary} securedLast30Days={stats.securedLast30Days} />
+                  <DashboardStats summary={openOrderSummary} gotLast30Days={stats.securedLast30Days} />
                   <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                     <div>
                       <h2 className="text-2xl font-extrabold tracking-tight text-stone-950 sm:text-3xl">
@@ -1191,7 +1186,6 @@ const App: React.FC = () => {
                     orderMatchSummaries={orderMatchSummaries}
                     allocationVehicles={allocationSnapshot?.vehicles ?? []}
                     linkedVehicleIds={linkedVehicleIds}
-                    confirmedLinkIds={confirmedLinkIds}
                     latestModelNumberTotals={latestModelNumberTotals}
                     allocationSnapshotStatus={allocationSnapshotStatus}
                     allocationClaimsStatus={linksLoading ? "loading" : linksError ? "error" : "ready"}
@@ -1259,7 +1253,6 @@ const App: React.FC = () => {
                       orderMatchSummaries={orderMatchSummaries}
                       allocationVehicles={allocationSnapshot?.vehicles ?? []}
                       linkedVehicleIds={linkedVehicleIds}
-                    confirmedLinkIds={confirmedLinkIds}
                     />
                   </div>
                 </div>
