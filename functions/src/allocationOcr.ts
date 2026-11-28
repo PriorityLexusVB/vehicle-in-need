@@ -18,11 +18,18 @@ export interface OcrWord {
   x1: number;
   y0: number;
   y1: number;
+  /** Vision's confidence for the word, 0..1 */
+  c?: number;
 }
 
 export interface OcrRow {
   rowNo: number | null;
   allocationNumber: string;
+  /** Y/N read from the BOS column itself (the parser defaults a missing BOS to N) */
+  bos: string | null;
+  /** Lowest Vision confidence among the words that become board values */
+  minKeyConfidence: number;
+  issues: string[];
 }
 
 export interface RebuiltAllocation {
@@ -31,7 +38,11 @@ export interface RebuiltAllocation {
   allocationNumber: string;
   pagesWithHeader: number;
   pageCount: number;
+  pageIssues: string[];
 }
+
+/** Words that become board values (model, paint, color, BOS, arrival) must be read at least this surely. */
+export const MIN_KEY_CONFIDENCE = 0.8;
 
 // Vision sometimes returns look-alike letters from other alphabets (e.g. Cherokee "Ꮓ" for "Z").
 const CONFUSABLES: Record<string, string> = {
@@ -58,7 +69,8 @@ export function wordsFromVisionPage(fullTextAnnotation: any): OcrWord[] {
           const ys = v.map((p) => p.y ?? 0);
           const text = normalizeOcrToken((word.symbols ?? []).map((s: { text?: string }) => s.text ?? "").join(""));
           if (!text) continue;
-          out.push({ t: text, x: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys) });
+          const c = typeof word.confidence === "number" ? word.confidence : undefined;
+          out.push({ t: text, x: Math.min(...xs), x1: Math.max(...xs), y0: Math.min(...ys), y1: Math.max(...ys), c });
         }
       }
     }
@@ -94,12 +106,15 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
   let allocationNumber = "";
   let pagesWithHeader = 0;
   let expected = 1;
+  const pageIssues: string[] = [];
 
-  for (const words of pages) {
+  pages.forEach((words, pageIndex) => {
+    const pageNo = pageIndex + 1;
     const factory = words.find((w) => w.t === "Factory");
     if (!factory) {
       out.push(...groupIntoLines(words));
-      continue;
+      pageIssues.push(`Page ${pageNo} has no allocation table`);
+      return;
     }
     const hy = yc(factory);
     const onHeader = (t: string) => words.find((w) => w.t === t && Math.abs(yc(w) - hy) < 0.01);
@@ -109,7 +124,8 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
     };
     if (!H.alloc || !H.model || !H.color || !H.seq || !H.ppos || !H.loc) {
       out.push(...groupIntoLines(words));
-      continue;
+      pageIssues.push(`Page ${pageNo}: column headings not all found`);
+      return;
     }
     pagesWithHeader++;
 
@@ -137,6 +153,13 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
       .filter((w) => /^\d{4}[A-Z]$/.test(w.t) && Math.abs(w.x - H.model!.x) < 0.03)
       .sort((a, b) => yc(a) - yc(b));
 
+    // Nothing may sit between the column headings and the first car except the "Dealer:" line.
+    const firstTop = anchors.length ? anchors[0].y0 - (anchors[0].y1 - anchors[0].y0) * 0.6 : 1;
+    for (const line of groupIntoLines(body.filter((w) => yc(w) < firstTop))) {
+      if (!/^Dealer\b/i.test(line)) pageIssues.push(`Page ${pageNo}: unexpected text before the first car ("${line.slice(0, 40)}")`);
+    }
+    if (anchors.length === 0) pageIssues.push(`Page ${pageNo} has a table with no cars`);
+
     anchors.forEach((a, k) => {
       const h = a.y1 - a.y0;
       const lo = a.y0 - h * 0.6;
@@ -147,9 +170,24 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
 
       const g: Record<Col, OcrWord[]> = { num: [], alloc: [], pre: [], color: [], pre2: [], fac: [], ppo: [], tail: [] };
       const desc: OcrWord[] = [], color: OcrWord[] = [], tailCont: OcrWord[] = [];
-      for (const w of main) g[colOf(w)].push(w);
+      for (const w of main) {
+        const glued = /^([YN])([A-Z0-9]{2,4})$/.exec(w.t);
+        if (glued && colOf(w) === "pre2" && w.x1 > B.factory + 0.005) {
+          const split = w.x + (w.x1 - w.x) / w.t.length;
+          g.pre2.push({ ...w, t: glued[1], x1: split });
+          g.fac.push({ ...w, t: glued[2], x: split });
+          continue;
+        }
+        g[colOf(w)].push(w);
+      }
+      const issues: string[] = [];
       for (const w of cont) {
         const c = colOf(w);
+        // A second row number, arrival or paint code under this car means two rows ran together.
+        if ((c === "num" && /^\d{1,3}$/.test(w.t)) || (c === "tail" && /^(\d{1,2}-\d{2}|PORT)$/.test(w.t)) ||
+          (c === "color" && /^[0-9A-Z]{3,4}-\d{2}$/.test(w.t))) {
+          issues.push(`looks merged with another row ("${w.t}")`);
+        }
         if (c === "num" || c === "alloc" || c === "pre") desc.push(w);
         else if (c === "color") color.push(w);
         else if (c === "fac" || c === "ppo") g[c].push(w);
@@ -163,6 +201,18 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
       if (rowNo !== null) expected = rowNo + 1;
       // Every row of a report carries the same allocation number; OCR sometimes skips it.
       const rowAlloc = inReadingOrder(g.alloc).join("").replace(/\D/g, "") || pageAlloc;
+
+      // BOS is read from its own column: the parser would quietly turn a lost Y into N.
+      const seqBos = [...g.pre2].sort((p, q) => p.x - q.x);
+      const bosWords = seqBos.filter((w) => /^[YN]$/.test(w.t));
+      const bos = bosWords.length === 1 ? bosWords[0].t : null;
+      if (!seqBos.some((w) => /^\d{4,5}$/.test(w.t))) issues.push("sequence number not read");
+
+      const locWord = [...g.tail].sort((p, q) => p.x - q.x)[0];
+      const keyWords = [a, ...g.color, ...color, ...bosWords, ...(locWord ? [locWord] : [])];
+      const minKeyConfidence = Math.min(
+        ...keyWords.filter((w) => /[A-Z0-9]/i.test(w.t)).map((w) => w.c ?? 1),
+      );
 
       const tail = inReadingOrder(g.tail);
       const tailMore = inReadingOrder(tailCont);
@@ -178,11 +228,11 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
       ].join(" "));
       if (desc.length) out.push(`( ${tidy(inReadingOrder(desc).join(" "))} )`);
       if (color.length) out.push(`( ${tidy(inReadingOrder(color).join(" "))} )`);
-      rows.push({ rowNo, allocationNumber: rowAlloc });
+      rows.push({ rowNo, allocationNumber: rowAlloc, bos, minKeyConfidence, issues });
     });
-  }
+  });
 
-  return { text: out.join("\n"), rows, allocationNumber, pagesWithHeader, pageCount: pages.length };
+  return { text: out.join("\n"), rows, allocationNumber, pagesWithHeader, pageCount: pages.length, pageIssues };
 }
 
 /**
@@ -192,10 +242,12 @@ export function rebuildAllocationText(pages: OcrWord[][]): RebuiltAllocation {
 export function checkOcrAllocation(
   rebuilt: RebuiltAllocation,
   parsed: { reportDate: string | null | undefined; vehicles: AllocationVehicle[]; warnings: string[]; errors: string[] },
+  now: Date = new Date(),
 ): string[] {
   const problems: string[] = [];
   const n = rebuilt.rows.length;
   if (rebuilt.pagesWithHeader === 0) problems.push("No allocation table found on any page");
+  problems.push(...rebuilt.pageIssues);
   if (!rebuilt.allocationNumber) problems.push("Allocation number not found in the page header");
   if (!parsed.reportDate) problems.push("Report date not found");
   if (n === 0) problems.push("No car rows found");
@@ -206,10 +258,35 @@ export function checkOcrAllocation(
   if (parsed.errors.length > 0) problems.push(`Parser errors: ${parsed.errors.join("; ")}`);
   if (parsed.warnings.length > 0) problems.push(`Parser warnings: ${parsed.warnings.join("; ")}`);
   if (parsed.vehicles.length !== n) problems.push(`Read ${parsed.vehicles.length} car(s) from ${n} row(s)`);
-  const badBos = parsed.vehicles.filter((v) => v.bos !== "Y" && v.bos !== "N").length;
-  if (badBos > 0) problems.push(`${badBos} car(s) without a Y/N BOS value`);
+  rebuilt.rows.forEach((row, i) => {
+    const label = `Row ${row.rowNo ?? i + 1}`;
+    for (const issue of row.issues) problems.push(`${label}: ${issue}`);
+    if (!row.bos) problems.push(`${label}: BOS (Y/N) not read`);
+    else if (parsed.vehicles[i] && parsed.vehicles[i].bos !== row.bos) {
+      problems.push(`${label}: BOS read as ${row.bos} but parsed as ${parsed.vehicles[i].bos}`);
+    }
+    if (row.minKeyConfidence < MIN_KEY_CONFIDENCE) {
+      problems.push(`${label}: OCR not sure of a key value (confidence ${row.minKeyConfidence.toFixed(2)})`);
+    }
+  });
   const noColor = parsed.vehicles.filter((v) => !v.color || !/^[0-9A-Z]{3} \S/.test(v.color)).length;
   if (noColor > 0) problems.push(`${noColor} car(s) without a paint code and color name`);
+  // The same paint code must carry the same color name on every row.
+  const nameByPaint = new Map<string, string>();
+  for (const v of parsed.vehicles) {
+    const m = /^([0-9A-Z]{3}) (.+)$/.exec(v.color ?? "");
+    if (!m) continue;
+    const seen = nameByPaint.get(m[1]);
+    const name = m[2];
+    if (seen === undefined) { nameByPaint.set(m[1], name); continue; }
+    const sameName = seen === name || seen.startsWith(`${name} `) || name.startsWith(`${seen} `);
+    if (!sameName) problems.push(`Paint ${m[1]} is "${seen}" on one row and "${name}" on another`);
+    else if (name.length > seen.length) nameByPaint.set(m[1], name);
+  }
+  if (parsed.reportDate) {
+    const tomorrow = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    if (parsed.reportDate > tomorrow) problems.push(`Report date ${parsed.reportDate} is in the future`);
+  }
   return problems;
 }
 
@@ -223,7 +300,7 @@ export async function ocrPdfWithVision(
   const content = pdf.toString("base64");
   const pages: OcrWord[][] = [];
   let totalPages = Infinity;
-  for (let first = 1; first <= totalPages && first <= 50; first += 5) {
+  for (let first = 1; first <= totalPages; first += 5) {
     const pageNumbers = [first, first + 1, first + 2, first + 3, first + 4].filter((p) => p <= totalPages);
     const res = await fetchImpl("https://vision.googleapis.com/v1/files:annotate", {
       method: "POST",
@@ -244,11 +321,15 @@ export async function ocrPdfWithVision(
     const file = body.responses?.[0];
     if (file?.error) throw new Error(`Vision OCR failed: ${file.error.message}`);
     totalPages = Number(file?.totalPages ?? 0);
+    if (!(totalPages > 0)) throw new Error("Vision OCR returned no page count");
+    if (totalPages > 50) throw new Error(`PDF has ${totalPages} pages; an allocation is never that long`);
     for (const page of file?.responses ?? []) {
       if (page.error) throw new Error(`Vision OCR failed on a page: ${page.error.message}`);
       pages.push(wordsFromVisionPage(page.fullTextAnnotation));
     }
   }
+  // Every page must come back: a missing page would silently drop its cars.
+  if (pages.length !== totalPages) throw new Error(`Vision OCR returned ${pages.length} of ${totalPages} pages`);
   return pages;
 }
 

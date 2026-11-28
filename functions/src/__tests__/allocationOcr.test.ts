@@ -69,6 +69,49 @@ describe("OCR of text-less allocation PDFs", () => {
     expect(problems).toContain("No car rows found");
   });
 
+  // Each case below must keep the report off the board.
+  const problemsFor = (pages: OcrWord[][]) => {
+    const rebuilt = rebuildAllocationText(pages);
+    const parsed = quiet(() => parseAllocationSource(rebuilt.text));
+    return checkOcrAllocation(rebuilt, parsed, new Date("2026-11-28T12:00:00Z"));
+  };
+  const edit = (pages: OcrWord[][], fn: (w: OcrWord) => OcrWord | null) =>
+    pages.map((page) => page.map(fn).filter((w): w is OcrWord => w !== null));
+
+  it("refuses a page that came back blank", () => {
+    const pages = loadPages("112");
+    expect(problemsFor([pages[0], []])).toContain("Page 2 has no allocation table");
+  });
+
+  it("refuses a row whose BOS letter was not read, instead of treating it as N", () => {
+    const pages = loadPages("112");
+    const seq = pages[0].find((w) => w.t === "01641")!; // row 6, BOS "Y"
+    const noBos = edit(pages, (w) => (w.t === "Y" && Math.abs(w.y0 - seq.y0) < 0.005 && w.x > seq.x1 ? null : w));
+    expect(problemsFor(noBos)).toContain("Row 6: BOS (Y/N) not read");
+  });
+
+  it("refuses a value the OCR was not sure of", () => {
+    const unsure = edit(loadPages("112"), (w) => (w.t === "08X5-41" ? { ...w, c: 0.5 } : w));
+    expect(problemsFor(unsure).join(" ")).toMatch(/Row 7: OCR not sure of a key value/);
+  });
+
+  it("refuses two rows that ran together because a model number was misread", () => {
+    const merged = edit(loadPages("112"), (w) => (w.t === "9904A" ? { ...w, t: "99O4A" } : w));
+    expect(problemsFor(merged).join(" ")).toMatch(/Row 30: looks merged with another row/);
+  });
+
+  it("refuses a paint code that names two different colors", () => {
+    // IRIDIUM (1L2) appears on several rows; misread just the first one.
+    let seen = 0;
+    const misread = edit(loadPages("112"), (w) => (w.t === "IRIDIUM" && seen++ === 0 ? { ...w, t: "IRIDLUM" } : w));
+    expect(problemsFor(misread).join(" ")).toMatch(/Paint 1L2 is .* on one row and .* on another/);
+  });
+
+  it("refuses a report dated in the future", () => {
+    const future = edit(loadPages("112"), (w) => (w.t === "11/18/2026" ? { ...w, t: "12/18/2026" } : w));
+    expect(problemsFor(future)).toContain("Report date 2026-12-18 is in the future");
+  });
+
   it("maps look-alike letters from other alphabets back to plain letters", () => {
     expect(normalizeOcrToken("Ꮓ")).toBe("Z");
     expect(normalizeOcrToken("Ꭺ1Ꮮ")).toBe("A1L");
@@ -94,6 +137,24 @@ describe("ocrPdfWithVision", () => {
     expect(requested).toEqual([[1, 2, 3, 4, 5], [6, 7]]);
     expect(pages).toHaveLength(7);
     expect(pages[0][0].t).toBe("9411A");
+  });
+
+  const answering = (totalPages: number, returned: (pages: number[]) => number[]) =>
+    (async (_url: string, init: { body: string }) => {
+      const pages: number[] = JSON.parse(init.body).requests[0].pages;
+      return { ok: true, status: 200, json: async () => ({ responses: [{ totalPages, responses: returned(pages).map(() => ({ fullTextAnnotation: page })) }] }) };
+    }) as unknown as typeof fetch;
+
+  it("throws when Vision returns fewer pages than the PDF has", async () => {
+    await expect(ocrPdfWithVision(Buffer.from("%PDF"), async () => "token", answering(3, (p) => p.slice(0, 2))))
+      .rejects.toThrow(/returned 2 of 3 pages/);
+  });
+
+  it("throws when Vision gives no page count or an absurd one", async () => {
+    await expect(ocrPdfWithVision(Buffer.from("%PDF"), async () => "token", answering(0, (p) => p)))
+      .rejects.toThrow(/no page count/);
+    await expect(ocrPdfWithVision(Buffer.from("%PDF"), async () => "token", answering(80, (p) => p)))
+      .rejects.toThrow(/80 pages/);
   });
 
   it("throws when Vision reports an error, so nothing is published", async () => {
