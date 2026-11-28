@@ -244,9 +244,9 @@ const ISO_DATE_PATTERN = /\b(20\d{2}[-/.]\d{1,2}[-/.]\d{1,2})\b/;
 const DASH_DATE_PATTERN = /\b(\d{1,2}\s*-\s*\d{1,2}(?:\s*-\s*\d{2,4})?)\b/;
 const COLOR_PATTERN = /(atomic\s+silver|caviar|cloudburst(?:\s+gray)?|ematador|matador\s+red|nori\s+green|ultrasonic\s+blue|obsidian|iridium|incognito|nightfall\s+mica|ultra\s+white|eminent\s+white(?:\s+pearl)?|black|white|silver|gray|grey|red|blue|green)/i;
 const GRADE_PATTERN = /(f\s*sport\s*performance|f\s*sport|luxury|premium|base|overtrail|ultra\s*luxury|performance)/i;
-const TOYOTA_DM_ROW_START_PATTERN = /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+\d+\b/;
+const TOYOTA_DM_ROW_START_PATTERN = /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}(?:\s+\d+)?\b/;
 const TOYOTA_DM_COLOR_TOKEN_PATTERN = /\b([0-9A-Z]{3,4})\s*[-/]\s*([0-9A-Z]{2,4})\b/;
-const TOYOTA_DM_BOS_PATTERN = /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+\d+\s+(?:[YNZ]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+([YN])\b/;
+const TOYOTA_DM_BOS_PATTERN = /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+(?:\d+\s+)?(?:[A-Z]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+([YN])\b/;
 const SOURCE_CODE_PATTERN = /\b(\d{4}[A-Z]?)\b/;
 const SOURCE_CODE_SPLIT_PATTERN = /\b(\d{4})\s*[- ]\s*([A-Z])\b/;
 
@@ -962,7 +962,7 @@ function detectToyotaDMOptionsFromRow(block: AllocationBlock): {
   }
 
   const optionsMatch = block.rowLineUpper.match(
-    /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+\d+\s+(?:[YNZ]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+[YN]\s+(.+)$/,
+    /^\s*(?:\d+\s+)?\d{2,4}\s+[0-9A-Z]{4,}\s+[A-Z0-9-]{6,}\s+(?:\d+\s+)?(?:[A-Z]\s+)?[0-9A-Z]{3,4}\s*[-/]\s*[0-9A-Z]{2,4}\s+\d{4,5}\s+[YN]\s+(.+)$/,
   );
   if (!optionsMatch?.[1]) return { factoryAccessories: [], postProductionOptions: [] };
 
