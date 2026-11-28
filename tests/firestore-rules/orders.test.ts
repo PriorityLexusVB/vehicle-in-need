@@ -123,6 +123,20 @@ describe('Firestore Security Rules - Orders Collection', () => {
       );
     });
 
+    it('should deny creating an order pre-stamped with securedAt or securedCarLocation', async () => {
+      const userDb = testEnv
+        .authenticatedContext('user123', { email: 'user@priorityautomotive.com' })
+        .firestore();
+      const base = {
+        createdByUid: 'user123',
+        createdByEmail: 'user@priorityautomotive.com',
+        createdAt: new Date(),
+        status: 'Delivered',
+      };
+      await assertFails(setDoc(doc(userDb, 'orders', 'seeded-1'), { ...base, securedAt: new Date() }));
+      await assertFails(setDoc(doc(userDb, 'orders', 'seeded-2'), { ...base, securedCarLocation: 'ground' }));
+    });
+
     it('should deny order creation with missing createdByUid', async () => {
       const userId = 'user123';
       const userDb = testEnv
@@ -332,6 +346,8 @@ describe('Firestore Security Rules - Orders Collection', () => {
           newOrderNotificationSentAt: new Date('2026-07-07T12:05:00Z'),
           newOrderNotificationRecipientEmails: ['manager@priorityautomotive.com'],
           securedVehicleInfo: 'RX 350 - Eminent White',
+          securedAt: new Date('2026-11-20T15:00:00Z'),
+          securedCarLocation: 'incoming',
         });
       });
     });
@@ -420,6 +436,23 @@ describe('Firestore Security Rules - Orders Collection', () => {
           securedVehicleInfo: 'Tampered - Different Car',
         })
       );
+    });
+
+    it('should deny owner changing securedCarLocation or securedAt (manager-only)', async () => {
+      const userDb = testEnv
+        .authenticatedContext('user123', { email: 'user@priorityautomotive.com' })
+        .firestore();
+      const orderRef = doc(userDb, 'orders', 'order123');
+
+      await assertFails(updateDoc(orderRef, { securedCarLocation: 'ground' }));
+      await assertFails(updateDoc(orderRef, { securedAt: new Date('2030-01-01T00:00:00Z') }));
+    });
+
+    it('should allow manager to switch securedCarLocation', async () => {
+      const managerDb = testEnv
+        .authenticatedContext('manager123', { email: 'manager@priorityautomotive.com', isManager: true })
+        .firestore();
+      await assertSucceeds(updateDoc(doc(managerDb, 'orders', 'order123'), { securedCarLocation: 'ground' }));
     });
 
     it('should deny owner changing status (status changes are manager-only)', async () => {

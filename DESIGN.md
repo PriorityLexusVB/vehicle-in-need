@@ -139,17 +139,25 @@ and the north-star screenshot named in the rob-design-dna skill.
   INCOMING OR GROUND"). Got the car = the order is secured (Secured /
   Received / Delivered); allocation links play no part. Dealer exchange =
   open order with status Dealer Exchange. Still waiting = every other open
-  order, with an amber "N over 30 days" line. The data stores no secured
-  date and no incoming-vs-on-the-ground flag, so the Dashboard counts
-  secured orders placed in the last 30 days (the old "Secured 30d" window),
-  and Dealer exchange + Still waiting add up to the open orders. One source:
-  `src/utils/carStatus.ts`, used by the Dashboard and every order row. The
-  old Total / Awaiting strip and the per-model strip are gone from the
-  Dashboard (the Allocation Board shows received/linked on each car).
+  order, with an amber "N over 30 days" line. Dealer exchange + Still
+  waiting add up to the open orders. One source: `src/utils/carStatus.ts`,
+  used by the Dashboard and every order row. The old Total / Awaiting strip
+  and the per-model strip are gone from the Dashboard (the Allocation Board
+  shows received/linked on each car).
+- **Secured date and where the car is** (Rob, 2026-11-28: "Yes, add it").
+  Mark secured is two buttons, Incoming and On the ground; the secure
+  transaction records `securedAt` (server time) and `securedCarLocation`.
+  A secured order has an Incoming / On the ground switch for managers;
+  Mark as Unsecured clears both fields. Reps cannot change either
+  (`firestore.rules` owner update rule). The Dashboard's Got the car counts
+  orders secured in the last 30 days by `securedAt` (orders secured before
+  this change fall back to their created date) and says how many are on
+  the ground, incoming, or not recorded.
 - **Order rows:** the Car status cell is the loudest text on the row: green
-  "GOT THE CAR" with a check (secured rows, plus the car that filled the
-  order), black "VIA EXCHANGE", gray "WAITING", amber "WAITING N DAYS" at
-  30+ days. Secured rows carry a green left edge; every other row keeps a
+  "GOT THE CAR" with a check on secured rows, then "On the ground" or
+  "Incoming" and the secured date, then the car that filled the order;
+  black "VIA EXCHANGE", gray "WAITING", amber "WAITING N DAYS" at 30+
+  days. Secured rows carry a green left edge; every other row keeps a
   transparent 4px edge so columns stay aligned with the headings.
 - **Allocation rails carry state only:** emerald = linked, amber = customer
   match, none for available stock. Section headings are gray eyebrows with a

@@ -1,12 +1,13 @@
 import React from 'react';
-import type { OpenOrderSummary } from '../src/utils/carStatus';
+import type { GotCarSummary, OpenOrderSummary } from '../src/utils/carStatus';
 import { LONG_WAIT_DAYS } from '../src/utils/carStatus';
 
 /*
  * Manager Dashboard headline: "Did we get the car?" (Rob, 2026-11-28).
  * Got the car = the order is secured (incoming or on the ground). Linking plays
- * no part. The data has no secured date, so "Got the car" counts secured orders
- * placed in the last 30 days (the same window the old "Secured 30d" box used).
+ * no part. "Got the car" counts orders secured in the last 30 days (by securedAt;
+ * orders secured before 2026-11-28 fall back to their created date) and splits
+ * them into incoming / on the ground.
  * Dealer exchange + Still waiting always add up to the open orders.
  */
 
@@ -26,13 +27,21 @@ const Cell: React.FC<CellProps> = ({ label, value, valueClass, hint, testId }) =
   </div>
 );
 
+const gotCarHint = (g: GotCarSummary): string => {
+  const parts: string[] = [];
+  if (g.ground > 0) parts.push(`${g.ground} on the ground`);
+  if (g.incoming > 0) parts.push(`${g.incoming} incoming`);
+  if (g.notRecorded > 0) parts.push(`${g.notRecorded} not recorded`);
+  return parts.length ? `Last 30 days · ${parts.join(' · ')}` : 'Secured in the last 30 days';
+};
+
 interface DashboardStatsProps {
   summary: OpenOrderSummary;
-  /** Secured orders placed in the last 30 days. */
-  gotLast30Days: number;
+  /** Orders secured in the last 30 days, split by where the car is. */
+  gotCar: GotCarSummary;
 }
 
-const DashboardStats: React.FC<DashboardStatsProps> = ({ summary, gotLast30Days }) => {
+const DashboardStats: React.FC<DashboardStatsProps> = ({ summary, gotCar }) => {
   const { open, exchange, waiting, waitingLong } = summary;
 
   return (
@@ -50,9 +59,9 @@ const DashboardStats: React.FC<DashboardStatsProps> = ({ summary, gotLast30Days 
         <Cell
           testId="dashboard-got-car"
           label="Got the car"
-          value={gotLast30Days}
+          value={gotCar.total}
           valueClass="text-emerald-700"
-          hint="Secured · orders from the last 30 days"
+          hint={gotCarHint(gotCar)}
         />
         <Cell
           testId="dashboard-exchange"

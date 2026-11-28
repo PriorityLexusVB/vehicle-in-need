@@ -185,6 +185,9 @@ interface OrderRow {
   linkVehicleIndex?: number;
   note?: string;
   securedVehicleInfo?: string;
+  /** Days since the order was secured (sets securedAt). */
+  securedDaysAgo?: number;
+  securedCarLocation?: "incoming" | "ground";
 }
 
 const ORDER_ROWS: OrderRow[] = [
@@ -200,8 +203,8 @@ const ORDER_ROWS: OrderRow[] = [
   { id: "ord-preview-10", customerName: "Logan Pierce", salesperson: "Casey Monroe", manager: "Morgan Reyes", daysAgo: 41, model: "RZ450E", modelNumber: "9901", year: "2026", exteriorColor1: "Ether", interiorColor1: "Peppercorn", msrp: 61200, depositAmount: 1000, status: "Locate", options: "Premium, Bi-tone" },
   { id: "ord-preview-11", customerName: "Micah Romero", salesperson: "Riley Brooks", manager: "Avery Sinclair", daysAgo: 2, model: "TZ450E", modelNumber: "9300", year: "2026", exteriorColor1: "Wavelength", interiorColor1: "Birch", msrp: 66800, depositAmount: 2000, status: "Factory Order", options: "Premium" },
   // Secured history
-  { id: "ord-preview-12", customerName: "Parker Lyons", salesperson: "Jordan Hale", manager: "Morgan Reyes", daysAgo: 12, model: "RX350", modelNumber: "9411", year: "2026", exteriorColor1: "Atomic Silver", interiorColor1: "Birch", msrp: 51900, depositAmount: 1000, status: "Delivered", options: "Premium", stockNumber: "PV26118", vin: "JTJPREVW5T0000118", securedVehicleInfo: "RX350 · Atomic Silver · Birch" },
-  { id: "ord-preview-13", customerName: "Quinn Holloway", salesperson: "Taylor Quinn", manager: "Avery Sinclair", daysAgo: 19, model: "NX350H", modelNumber: "9845", year: "2026", exteriorColor1: "Caviar", interiorColor1: "Palomino", msrp: 48600, depositAmount: 500, status: "Delivered", options: "Premium", stockNumber: "PV26104", vin: "JTJPREVW1T0000104" },
+  { id: "ord-preview-12", customerName: "Parker Lyons", salesperson: "Jordan Hale", manager: "Morgan Reyes", daysAgo: 12, model: "RX350", modelNumber: "9411", year: "2026", exteriorColor1: "Atomic Silver", interiorColor1: "Birch", msrp: 51900, depositAmount: 1000, status: "Delivered", options: "Premium", stockNumber: "PV26118", vin: "JTJPREVW5T0000118", securedVehicleInfo: "RX350 · Atomic Silver · Birch", securedDaysAgo: 2, securedCarLocation: "ground" },
+  { id: "ord-preview-13", customerName: "Quinn Holloway", salesperson: "Taylor Quinn", manager: "Avery Sinclair", daysAgo: 19, model: "NX350H", modelNumber: "9845", year: "2026", exteriorColor1: "Caviar", interiorColor1: "Palomino", msrp: 48600, depositAmount: 500, status: "Delivered", options: "Premium", stockNumber: "PV26104", vin: "JTJPREVW1T0000104", securedDaysAgo: 4, securedCarLocation: "incoming" },
   { id: "ord-preview-14", customerName: "Reese Bennett", salesperson: "Casey Monroe", manager: "Morgan Reyes", daysAgo: 27, model: "TX350", modelNumber: "9355", year: "2026", exteriorColor1: "Nightfall Mica", interiorColor1: "Black", msrp: 57900, depositAmount: 1500, status: "Received", options: "Luxury", stockNumber: "PV26097", vin: "JTJPREVW8T0000097" },
   { id: "ord-preview-15", customerName: "Sawyer Hayes", salesperson: "Riley Brooks", manager: "Avery Sinclair", daysAgo: 45, model: "ES350H", modelNumber: "9020", year: "2026", exteriorColor1: "Eminent White Pearl", interiorColor1: "Macadamia", msrp: 50200, depositAmount: 500, status: "Delivered", options: "Luxury", stockNumber: "PV26071", vin: "JTJPREVW3T0000071" },
 ];
@@ -241,6 +244,8 @@ function buildOrders(Timestamp: any, vehicles: Record<string, any>[]) {
     if (row.dxDealerName) order.dxDealerName = row.dxDealerName;
     if (row.dxExpectedArrival) order.dxExpectedArrival = row.dxExpectedArrival;
     if (row.securedVehicleInfo) order.securedVehicleInfo = row.securedVehicleInfo;
+    if (row.securedDaysAgo !== undefined) order.securedAt = Timestamp.fromMillis(NOW - row.securedDaysAgo * DAY_MS);
+    if (row.securedCarLocation) order.securedCarLocation = row.securedCarLocation;
 
     if (row.linkVehicleIndex !== undefined) {
       const vehicle = vehicles[row.linkVehicleIndex];

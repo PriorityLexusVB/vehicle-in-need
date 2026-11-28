@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from "react";
 import { useAutoAnimate } from "@formkit/auto-animate/react";
-import { Order, OrderStatus, AppUser } from "../types";
+import { Order, OrderStatus, AppUser, type SecuredCarLocation } from "../types";
 import OrderCard from "./OrderCard";
 import {
   ACTIVE_STATUS_OPTIONS,
@@ -16,7 +16,8 @@ import { ORDER_ROW_COLUMNS, ORDER_ROW_GRID_XL } from "./orderRowGrid";
 
 interface OrderListProps {
   orders: Order[];
-  onUpdateStatus: (orderId: string, status: OrderStatus) => void;
+  onUpdateStatus: (orderId: string, status: OrderStatus, carLocation?: SecuredCarLocation) => void;
+  onUpdateCarLocation?: (orderId: string, carLocation: SecuredCarLocation) => void;
   onUpdateOrderDetails: (
     orderId: string,
     updates: Partial<Order>,
@@ -36,6 +37,7 @@ interface OrderListProps {
 const OrderList: React.FC<OrderListProps> = ({
   orders,
   onUpdateStatus,
+  onUpdateCarLocation,
   onUpdateOrderDetails,
   onDeleteOrder,
   currentUser,
@@ -332,6 +334,7 @@ const OrderList: React.FC<OrderListProps> = ({
               key={order.id}
               order={order}
               onUpdateStatus={onUpdateStatus}
+              onUpdateCarLocation={onUpdateCarLocation}
               onUpdateOrderDetails={onUpdateOrderDetails}
               onDeleteOrder={onDeleteOrder}
               currentUser={currentUser}

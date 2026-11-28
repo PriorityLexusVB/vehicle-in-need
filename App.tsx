@@ -13,6 +13,7 @@ import {
   addDoc,
   serverTimestamp,
   updateDoc,
+  deleteField,
   writeBatch,
   Timestamp,
   FirestoreError,
@@ -20,7 +21,7 @@ import {
   DocumentData,
 } from "firebase/firestore";
 import { db, auth } from "./services/firebase";
-import { Order, OrderStatus, AppUser } from "./types";
+import { Order, OrderStatus, AppUser, type SecuredCarLocation } from "./types";
 import {
   USERS_COLLECTION,
   isSecuredStatus,
@@ -46,7 +47,7 @@ import { UploadIcon } from "./components/icons/UploadIcon";
 import { useRegisterSW } from "virtual:pwa-register/react";
 import { subscribeLatestAllocationSnapshot } from "./services/allocationService";
 import { AllocationSnapshot } from "./src/utils/allocationTypes";
-import { summarizeOpenOrders } from "./src/utils/carStatus";
+import { summarizeGotCar, summarizeOpenOrders } from "./src/utils/carStatus";
 import { buildLatestModelNumberTotals } from "./src/utils/allocationModelNumberTotals";
 import { computeOrderMatchSummaries, OrderMatchSummary } from "./src/utils/orderMatchSummary";
 import { CURRENT_DX_SOURCE, fetchDxSheetWithMetadata } from "./src/utils/dxSheetParser";
@@ -62,6 +63,7 @@ import {
 import {
   deleteOrderAndReleaseVehicle,
   releaseVehicleAndUpdateOrderStatus,
+  updateSecuredCarLocation,
 } from "./services/orderLinkingService";
 import { useVehicleLinks } from "./services/useVehicleLinks";
 
@@ -850,16 +852,22 @@ const App: React.FC = () => {
   );
 
   const handleUpdateOrderStatus = useCallback(
-    async (orderId: string, status: OrderStatus) => {
+    async (orderId: string, status: OrderStatus, carLocation?: SecuredCarLocation) => {
       if (!user?.isManager) return; // Security check
       try {
         // When securing an order, clean up any vehicle link so the allocation
         // vehicle becomes available again for other customers.
         if (isSecuredStatus(status)) {
-          await releaseVehicleAndUpdateOrderStatus(orderId, status);
+          await releaseVehicleAndUpdateOrderStatus(orderId, status, carLocation);
         } else {
           const orderDocRef = doc(db, "orders", orderId);
-          await updateDoc(orderDocRef, { status });
+          // Leaving secured (or moving between open statuses): no secured date or
+          // car location may survive on an open order.
+          await updateDoc(orderDocRef, {
+            status,
+            securedAt: deleteField(),
+            securedCarLocation: deleteField(),
+          });
         }
 
         // Celebrate when a vehicle is delivered (the big win moment)
@@ -870,6 +878,21 @@ const App: React.FC = () => {
       } catch (error) {
         console.error("Error updating order status: ", error);
         alert("Failed to update status. Please try again.");
+      }
+    },
+    [user],
+  );
+
+  // Incoming -> on the ground (or back) for an order that is already secured.
+  const handleUpdateCarLocation = useCallback(
+    async (orderId: string, carLocation: SecuredCarLocation) => {
+      if (!user?.isManager) return; // Security check
+      try {
+        const updated = await updateSecuredCarLocation(orderId, carLocation);
+        if (!updated) alert("This order is no longer secured, so where the car is was not changed.");
+      } catch (error) {
+        console.error("Error updating car location: ", error);
+        alert("Failed to update where the car is. Please try again.");
       }
     },
     [user],
@@ -1007,6 +1030,7 @@ const App: React.FC = () => {
   // Dashboard headline: did we get the car? (got / on the way / still waiting).
   // Did we get the car? Got = secured; open orders split into exchange / waiting.
   const openOrderSummary = useMemo(() => summarizeOpenOrders(orders), [orders]);
+  const gotCarSummary = useMemo(() => summarizeGotCar(orders, 30), [orders]);
 
   const latestModelNumberTotals = useMemo(
     () => linksLoading || linksError
@@ -1099,7 +1123,7 @@ const App: React.FC = () => {
             element={
               user.isManager ? (
                 <div>
-                  <DashboardStats summary={openOrderSummary} gotLast30Days={stats.securedLast30Days} />
+                  <DashboardStats summary={openOrderSummary} gotCar={gotCarSummary} />
                   <div className="mb-5 flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
                     <div>
                       <h2 className="text-2xl font-extrabold tracking-tight text-stone-950 sm:text-3xl">
@@ -1179,6 +1203,7 @@ const App: React.FC = () => {
                   <OrderList
                     orders={orders}
                     onUpdateStatus={handleUpdateOrderStatus}
+                    onUpdateCarLocation={handleUpdateCarLocation}
                     onUpdateOrderDetails={handleUpdateOrderDetails}
                     onDeleteOrder={handleDeleteOrder}
                     currentUser={user}
@@ -1246,6 +1271,7 @@ const App: React.FC = () => {
                     <OrderList
                       orders={orders}
                       onUpdateStatus={handleUpdateOrderStatus}
+                      onUpdateCarLocation={handleUpdateCarLocation}
                       onUpdateOrderDetails={handleUpdateOrderDetails}
                       onDeleteOrder={handleDeleteOrder}
                       currentUser={user}

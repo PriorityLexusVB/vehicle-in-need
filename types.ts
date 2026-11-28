@@ -15,6 +15,8 @@ export enum OrderStatus {
   Secured = "Secured",
 }
 
+export type SecuredCarLocation = "incoming" | "ground";
+
 export interface Order {
   id: string;
   salesperson: string;
@@ -61,6 +63,12 @@ export interface Order {
   // Set when the order is secured (the live vehicle_links slot is still freed);
   // preserves "who got which car" after the deal closes. Read-only in the UI.
   securedVehicleInfo?: string;
+
+  // When the order was secured and where the car is (Rob, 2026-11-28: "GOT CAR
+  // MEANS ITS SECURED - EITHER INCOMING OR GROUND"). Manager-written: set on
+  // secure, cleared on unsecure. Orders secured before 2026-11-28 have neither.
+  securedAt?: Timestamp;
+  securedCarLocation?: SecuredCarLocation;
 
   // Dealer Exchange additional fields (optional, for DX pipeline tracking)
   dxDealerName?: string;             // Trading dealer name

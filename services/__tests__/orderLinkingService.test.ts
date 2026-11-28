@@ -17,6 +17,7 @@ import {
   linkVehicleToOrder,
   releaseVehicleAndUpdateOrderStatus,
   unlinkVehicleFromOrder,
+  updateSecuredCarLocation,
 } from "../orderLinkingService";
 import { OrderStatus } from "../../types";
 
@@ -144,14 +145,38 @@ describe("orderLinkingService", () => {
       await callback(transaction);
     });
 
-    await releaseVehicleAndUpdateOrderStatus("order-1", OrderStatus.Delivered);
+    await releaseVehicleAndUpdateOrderStatus("order-1", OrderStatus.Delivered, "incoming");
 
-    // Live link fields cleared, but the car is preserved as history.
+    // Live link fields cleared, but the car is preserved as history, and the
+    // secure records when and where the car is.
     expect(updatePayloads[0]).toMatchObject({
       status: OrderStatus.Delivered,
       allocatedVehicleInfo: "__deleteField__",
       securedVehicleInfo: "RX 350 - Eminent White",
+      securedAt: "__serverTimestamp__",
+      securedCarLocation: "incoming",
     });
+  });
+
+  it("switches the car location only while the order is still secured", async () => {
+    const updates: Record<string, unknown>[] = [];
+    const run = (status: string, exists = true) =>
+      firestoreMocks.runTransaction.mockImplementationOnce(async (_db: unknown, callback: (t: unknown) => Promise<unknown>) =>
+        callback({
+          get: vi.fn(async () => snapshot({ status }, exists)),
+          update: vi.fn((_ref: unknown, payload: Record<string, unknown>) => updates.push(payload)),
+        }),
+      );
+
+    run(OrderStatus.Delivered);
+    await expect(updateSecuredCarLocation("order-1", "ground")).resolves.toBe(true);
+    expect(updates).toEqual([{ securedCarLocation: "ground" }]);
+
+    run(OrderStatus.FactoryOrder); // another manager just unsecured it
+    await expect(updateSecuredCarLocation("order-1", "incoming")).resolves.toBe(false);
+    run(OrderStatus.Delivered, false); // deleted
+    await expect(updateSecuredCarLocation("order-1", "incoming")).resolves.toBe(false);
+    expect(updates).toHaveLength(1);
   });
 
   it("atomically releases a linked vehicle and deletes the order", async () => {

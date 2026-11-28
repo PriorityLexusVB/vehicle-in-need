@@ -8,8 +8,9 @@ import { isSecuredStatus } from "../../constants";
  *  - got:      the order is secured (Secured / Received / Delivered)
  *  - exchange: open order being sourced by dealer exchange (status Dealer Exchange)
  *  - waiting:  any other open order (Factory Order, Locate)
- * Allocation links play no part. The data stores no secured date and no
- * incoming-vs-on-the-ground flag, so "got" cannot be split further yet.
+ * Allocation links play no part. From 2026-11-28 a secure also records
+ * securedAt and securedCarLocation (incoming / ground); older secured orders
+ * have neither and fall back to createdAt / "not recorded".
  */
 export type CarStatus = "got" | "exchange" | "waiting";
 
@@ -38,6 +39,35 @@ export interface OpenOrderSummary {
   waiting: number;
   /** Waiting LONG_WAIT_DAYS or more since the order date. Subset of `waiting`. */
   waitingLong: number;
+}
+
+export interface GotCarSummary {
+  /** Secured in the window (by securedAt; older orders without it fall back to createdAt). */
+  total: number;
+  incoming: number;
+  ground: number;
+  /** Secured before the location was recorded (orders secured before 2026-11-28). */
+  notRecorded: number;
+}
+
+type TimestampLike = { toDate: () => Date } | null | undefined;
+const toDate = (t: unknown): Date | null =>
+  t && typeof (t as { toDate?: unknown }).toDate === "function" ? (t as Exclude<TimestampLike, null | undefined>).toDate() : null;
+
+/** Secured orders whose secured date (or, for older orders, created date) falls within the last `days` days. */
+export function summarizeGotCar(orders: Order[], days = 30, now: Date = new Date()): GotCarSummary {
+  const since = now.getTime() - days * 86_400_000;
+  const s: GotCarSummary = { total: 0, incoming: 0, ground: 0, notRecorded: 0 };
+  for (const order of orders) {
+    if (carStatusOf(order) !== "got") continue;
+    const when = toDate(order.securedAt) ?? toDate(order.createdAt);
+    if (!when || when.getTime() < since) continue;
+    s.total++;
+    if (order.securedCarLocation === "incoming") s.incoming++;
+    else if (order.securedCarLocation === "ground") s.ground++;
+    else s.notRecorded++;
+  }
+  return s;
 }
 
 export function summarizeOpenOrders(orders: Order[], now: Date = new Date()): OpenOrderSummary {

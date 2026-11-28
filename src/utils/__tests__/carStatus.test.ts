@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { carStatusOf, daysSinceOrder, summarizeOpenOrders } from "../carStatus";
+import { carStatusOf, daysSinceOrder, summarizeGotCar, summarizeOpenOrders } from "../carStatus";
 import { OrderStatus, type Order } from "../../../types";
 
 const NOW = new Date(2026, 10, 28, 12, 0, 0); // Nov 28 2026, local
@@ -29,6 +29,31 @@ describe("daysSinceOrder", () => {
     expect(daysSinceOrder("2026-12-01", NOW)).toBeNull();
     expect(daysSinceOrder("11/20/2026", NOW)).toBeNull();
     expect(daysSinceOrder(undefined, NOW)).toBeNull();
+  });
+});
+
+describe("summarizeGotCar", () => {
+  const ts = (d: Date) => ({ toDate: () => d }) as unknown as Order["securedAt"];
+  it("counts by secured date, falls back to created date, and splits by location", () => {
+    const g = summarizeGotCar(
+      [
+        order({ status: OrderStatus.Delivered, securedAt: ts(new Date(2026, 10, 27)), securedCarLocation: "ground" }),
+        order({ status: OrderStatus.Delivered, securedAt: ts(new Date(2026, 10, 20)), securedCarLocation: "incoming" }),
+        // Old order secured recently: counts (secured date wins over a 3-month-old created date).
+        order({ status: OrderStatus.Delivered, createdAt: ts(new Date(2026, 7, 1)), securedAt: ts(new Date(2026, 10, 25)), securedCarLocation: "incoming" }),
+        // Secured 40 days ago: out of the window.
+        order({ status: OrderStatus.Delivered, securedAt: ts(new Date(2026, 9, 19)), securedCarLocation: "ground" }),
+        // Legacy secured, no securedAt: falls back to created date, location not recorded.
+        order({ status: OrderStatus.Received, createdAt: ts(new Date(2026, 10, 10)) }),
+        // Legacy with no dates at all: skipped.
+        order({ status: OrderStatus.Delivered }),
+        // Open order: never counted.
+        order({ securedAt: ts(new Date(2026, 10, 27)), securedCarLocation: "ground" }),
+      ],
+      30,
+      NOW,
+    );
+    expect(g).toEqual({ total: 4, incoming: 2, ground: 1, notRecorded: 1 });
   });
 });
 

@@ -250,7 +250,11 @@ service cloud.firestore {
         && request.resource.data.createdByUid == request.auth.uid
         && request.resource.data.createdByEmail == request.auth.token.email
         // Basic status constraint (adjust as needed)
-        && request.resource.data.status in ['Factory Order', 'Locate', 'Dealer Exchange', 'Received', 'Delivered'];
+        && request.resource.data.status in ['Factory Order', 'Locate', 'Dealer Exchange', 'Received', 'Delivered']
+        // Secured date + where the car is are written only by a manager's secure
+        // action, never on create (a rep must not seed the "Got the car" count).
+        && !('securedAt' in request.resource.data)
+        && !('securedCarLocation' in request.resource.data);
 
       // READ:
       // Owners can read their own orders.
@@ -287,6 +291,11 @@ service cloud.firestore {
         && (!('linkedByUid' in request.resource.data) || ('linkedByUid' in resource.data))
         && (!('securedVehicleInfo' in resource.data) || request.resource.data.securedVehicleInfo == resource.data.securedVehicleInfo)
         && (!('securedVehicleInfo' in request.resource.data) || ('securedVehicleInfo' in resource.data))
+        // Secured date + where the car is (incoming / ground) are manager-only.
+        && (!('securedAt' in resource.data) || request.resource.data.securedAt == resource.data.securedAt)
+        && (!('securedAt' in request.resource.data) || ('securedAt' in resource.data))
+        && (!('securedCarLocation' in resource.data) || request.resource.data.securedCarLocation == resource.data.securedCarLocation)
+        && (!('securedCarLocation' in request.resource.data) || ('securedCarLocation' in resource.data))
         && (!('latestNoteText' in resource.data) || request.resource.data.latestNoteText == resource.data.latestNoteText)
         && (!('latestNoteText' in request.resource.data) || ('latestNoteText' in resource.data))
         && (!('latestNoteByName' in resource.data) || request.resource.data.latestNoteByName == resource.data.latestNoteByName)

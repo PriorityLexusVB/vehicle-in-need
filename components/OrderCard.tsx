@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Order, OrderStatus, AppUser } from "../types";
+import { Order, OrderStatus, AppUser, type SecuredCarLocation } from "../types";
 import MatchPreviewModal from "./MatchPreviewModal";
 import { ACTIVE_STATUS_OPTIONS, isActiveStatus, isSecuredStatus, isAllocationLinkable } from "../constants";
 import { ChevronDownIcon } from "./icons/ChevronDownIcon";
@@ -56,7 +56,8 @@ const formatDaysWaiting = (days: number): string =>
 
 interface OrderCardProps {
   order: Order;
-  onUpdateStatus: (orderId: string, status: OrderStatus) => void;
+  onUpdateStatus: (orderId: string, status: OrderStatus, carLocation?: SecuredCarLocation) => void;
+  onUpdateCarLocation?: (orderId: string, carLocation: SecuredCarLocation) => void;
   onUpdateOrderDetails: (
     orderId: string,
     updates: Partial<Order>,
@@ -87,6 +88,7 @@ const DetailItem: React.FC<{ label: string; children: React.ReactNode }> = ({
 const OrderCard: React.FC<OrderCardProps> = ({
   order,
   onUpdateStatus,
+  onUpdateCarLocation,
   onUpdateOrderDetails,
   onDeleteOrder,
   currentUser,
@@ -220,6 +222,10 @@ const OrderCard: React.FC<OrderCardProps> = ({
   const isSecured = isSecuredStatus(order.status);
   const isActive = !isSecured;
   const carStatus = carStatusOf(order);
+  const securedDate = order.securedAt && typeof order.securedAt.toDate === "function" ? order.securedAt.toDate() : null;
+  const securedOn = securedDate
+    ? securedDate.toLocaleDateString("en-US", { month: "short", day: "numeric" })
+    : null;
 
   // Format model number once for conditional rendering
   const modelNumberDisplay = formatModelNumber(order);
@@ -277,6 +283,21 @@ const OrderCard: React.FC<OrderCardProps> = ({
         <p className="flex items-center gap-1.5 whitespace-nowrap text-sm font-black uppercase tracking-[0.06em] text-emerald-700" data-testid="order-card-car-status">
           <CheckCircleIcon className="h-5 w-5 shrink-0" aria-hidden="true" />
           Got the car
+        </p>
+        <p className="mt-0.5 text-xs font-semibold text-stone-800" data-testid="order-card-car-location">
+          {order.securedCarLocation === "ground" ? (
+            "On the ground"
+          ) : order.securedCarLocation === "incoming" ? (
+            "Incoming"
+          ) : (
+            <span className="font-normal text-stone-500">Location not recorded</span>
+          )}
+          {securedOn && (
+            <>
+              {" · "}
+              <span className="whitespace-nowrap font-normal text-stone-600">secured {securedOn}</span>
+            </>
+          )}
         </p>
         {order.securedVehicleInfo && (
           <p className="mt-1 break-words text-xs leading-snug text-stone-600">{order.securedVehicleInfo}</p>
@@ -739,17 +760,46 @@ const OrderCard: React.FC<OrderCardProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
-                  {/* Single "Mark Secured" button replaces the two-step Received/Delivered flow */}
+                  {/* Mark Secured asks where the car is (Rob, 2026-11-28: "EITHER INCOMING OR GROUND"). */}
                   {currentUser?.isManager && isActive && !isEditing && (
-                    <button
-                      onClick={() =>
-                        onUpdateStatus(order.id, OrderStatus.Delivered)
-                      }
-                      disabled={isSaving}
-                      className="flex items-center gap-1.5 text-sm bg-stone-950 hover:bg-stone-800 text-white font-semibold py-3 px-4 rounded-lg shadow-sm transition-colors"
-                    >
-                      Mark Secured
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Mark secured">
+                      <span className="text-xs font-bold uppercase tracking-[0.12em] text-stone-500">Mark secured:</span>
+                      <button
+                        onClick={() => onUpdateStatus(order.id, OrderStatus.Delivered, "incoming")}
+                        disabled={isSaving}
+                        className="min-h-11 rounded-lg bg-stone-950 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-stone-800 disabled:opacity-50"
+                        data-testid="mark-secured-incoming"
+                        aria-label="Mark secured: incoming"
+                      >
+                        Incoming
+                      </button>
+                      <button
+                        onClick={() => onUpdateStatus(order.id, OrderStatus.Delivered, "ground")}
+                        disabled={isSaving}
+                        className="min-h-11 rounded-lg bg-stone-950 px-4 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-stone-800 disabled:opacity-50"
+                        data-testid="mark-secured-ground"
+                        aria-label="Mark secured: on the ground"
+                      >
+                        On the ground
+                      </button>
+                    </div>
+                  )}
+                  {/* Secured: switch Incoming <-> On the ground */}
+                  {currentUser?.isManager && isSecured && onUpdateCarLocation && (
+                    <div className="flex items-center gap-1 rounded-lg bg-white p-1 ring-1 ring-stone-200" role="group" aria-label="Where is the car?">
+                      {(["incoming", "ground"] as const).map((loc) => (
+                        <button
+                          key={loc}
+                          type="button"
+                          aria-pressed={order.securedCarLocation === loc}
+                          onClick={() => { if (order.securedCarLocation !== loc) onUpdateCarLocation(order.id, loc); }}
+                          className={`min-h-11 rounded-md px-3 text-sm font-semibold transition-colors ${order.securedCarLocation === loc ? "bg-stone-950 text-white" : "text-stone-600 hover:bg-stone-100"}`}
+                          data-testid={`car-location-${loc}`}
+                        >
+                          {loc === "incoming" ? "Incoming" : "On the ground"}
+                        </button>
+                      ))}
+                    </div>
                   )}
                   {currentUser?.isManager && isActive && !isEditing && (
                     <button
