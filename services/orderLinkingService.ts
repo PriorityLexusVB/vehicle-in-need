@@ -23,7 +23,8 @@ import {
   Transaction,
 } from "firebase/firestore";
 import { db } from "./firebase";
-import { OrderStatus } from "../types";
+import { OrderStatus, type SecuredCarLocation } from "../types";
+import { isSecuredStatus } from "../constants";
 
 const ORDERS_COLLECTION = "orders";
 const VEHICLE_LINKS_COLLECTION = "vehicle_links";
@@ -209,6 +210,7 @@ export async function unlinkVehicleFromOrder(orderId: string): Promise<void> {
 export async function releaseVehicleAndUpdateOrderStatus(
   orderId: string,
   status: OrderStatus,
+  carLocation?: SecuredCarLocation,
 ): Promise<void> {
   const orderRef = doc(db, ORDERS_COLLECTION, orderId);
 
@@ -226,6 +228,10 @@ export async function releaseVehicleAndUpdateOrderStatus(
       // the raw allocatedVehicleId, which could be a stale mirror pointing at a
       // vehicle_links doc that no longer belongs to this order.
       securedVehicleInfo: allocatedVehicleInfo ?? deleteField(),
+      // When and where: the Dashboard counts got-the-car by securedAt and splits
+      // incoming vs on the ground. Set-or-clear so a re-secure never keeps stale data.
+      securedAt: serverTimestamp(),
+      securedCarLocation: carLocation ?? deleteField(),
     });
     deleteMatchingVehicleLink(transaction, vehicleId, vehicleLinkRef, vehicleLinkSnap, orderId);
   });
@@ -233,6 +239,25 @@ export async function releaseVehicleAndUpdateOrderStatus(
   console.info(
     `[orderLinkingService] Released vehicle link and updated order ${orderId} to ${status}`,
   );
+}
+
+/**
+ * Switch where a secured order's car is (incoming <-> on the ground). Runs as a
+ * transaction that re-reads the order, so it never stamps a location on an
+ * order another manager has just unsecured.
+ * Returns false (and writes nothing) when the order is missing or no longer secured.
+ */
+export async function updateSecuredCarLocation(
+  orderId: string,
+  carLocation: SecuredCarLocation,
+): Promise<boolean> {
+  const orderRef = doc(db, ORDERS_COLLECTION, orderId);
+  return runTransaction(db, async (transaction) => {
+    const snap = await transaction.get(orderRef);
+    if (!snap.exists() || !isSecuredStatus((snap.data() as { status: OrderStatus }).status)) return false;
+    transaction.update(orderRef, { securedCarLocation: carLocation });
+    return true;
+  });
 }
 
 /**

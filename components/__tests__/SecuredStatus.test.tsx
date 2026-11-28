@@ -160,10 +160,9 @@ describe("Secured Status Feature", () => {
       });
       await user.click(expandButton);
 
-      // Should show Mark Secured button
-      expect(
-        screen.getByRole("button", { name: /mark secured/i }),
-      ).toBeInTheDocument();
+      // Mark Secured asks where the car is: incoming or on the ground
+      expect(screen.getByRole("button", { name: "Mark secured: incoming" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Mark secured: on the ground" })).toBeInTheDocument();
     });
 
     it("does NOT show Mark Received or Mark Delivered buttons", async () => {
@@ -195,7 +194,7 @@ describe("Secured Status Feature", () => {
       ).not.toBeInTheDocument();
     });
 
-    it("calls onUpdateStatus with Delivered when Mark Secured is clicked", async () => {
+    it("calls onUpdateStatus with Delivered and the car location when Mark Secured is clicked", async () => {
       const user = userEvent.setup();
       const order = createMockOrder({ status: OrderStatus.FactoryOrder });
 
@@ -215,16 +214,14 @@ describe("Secured Status Feature", () => {
       });
       await user.click(expandButton);
 
-      // Click Mark Secured
-      const markSecuredButton = screen.getByRole("button", {
-        name: /mark secured/i,
-      });
-      await user.click(markSecuredButton);
+      // Click Mark Secured: on the ground
+      await user.click(screen.getByRole("button", { name: "Mark secured: on the ground" }));
 
-      // Should call onUpdateStatus with Delivered (the DB value for secured)
+      // Delivered is the DB value for secured; the location rides along
       expect(mockOnUpdateStatus).toHaveBeenCalledWith(
         order.id,
         OrderStatus.Delivered,
+        "ground",
       );
     });
 
@@ -305,6 +302,52 @@ describe("Secured Status Feature", () => {
     });
   });
 
+  describe("Where is the car (incoming / on the ground)", () => {
+    it("manager switches a secured car from incoming to on the ground", async () => {
+      const user = userEvent.setup();
+      const onUpdateCarLocation = vi.fn();
+      const order = createMockOrder({ status: OrderStatus.Delivered, securedCarLocation: "incoming" });
+
+      render(
+        <OrderCard
+          order={order}
+          onUpdateStatus={mockOnUpdateStatus}
+          onUpdateCarLocation={onUpdateCarLocation}
+          onUpdateOrderDetails={mockOnUpdateOrderDetails}
+          onDeleteOrder={mockOnDeleteOrder}
+          currentUser={mockManagerUser}
+        />,
+      );
+      expect(screen.getByTestId("order-card-car-location")).toHaveTextContent("Incoming");
+      await user.click(screen.getByRole("button", { name: /toggle order details/i }));
+
+      expect(screen.getByTestId("car-location-incoming")).toHaveAttribute("aria-pressed", "true");
+      await user.click(screen.getByTestId("car-location-ground"));
+      expect(onUpdateCarLocation).toHaveBeenCalledWith(order.id, "ground");
+
+      // Clicking the current location does nothing.
+      await user.click(screen.getByTestId("car-location-incoming"));
+      expect(onUpdateCarLocation).toHaveBeenCalledTimes(1);
+    });
+
+    it("reps never see the location switch", async () => {
+      const user = userEvent.setup();
+      const order = createMockOrder({ status: OrderStatus.Delivered, securedCarLocation: "incoming" });
+      render(
+        <OrderCard
+          order={order}
+          onUpdateStatus={mockOnUpdateStatus}
+          onUpdateCarLocation={vi.fn()}
+          onUpdateOrderDetails={mockOnUpdateOrderDetails}
+          onDeleteOrder={mockOnDeleteOrder}
+          currentUser={mockNonManagerUser}
+        />,
+      );
+      await user.click(screen.getByRole("button", { name: /toggle order details/i }));
+      expect(screen.queryByTestId("car-location-ground")).not.toBeInTheDocument();
+    });
+  });
+
   describe("Create to Secured Flow", () => {
     it("active order can be marked secured directly (single step)", async () => {
       const user = userEvent.setup();
@@ -326,17 +369,15 @@ describe("Secured Status Feature", () => {
       });
       await user.click(expandButton);
 
-      // Find and click Mark Secured button
-      const markSecuredButton = screen.getByRole("button", {
-        name: /mark secured/i,
-      });
-      await user.click(markSecuredButton);
+      // One tap: Mark secured: incoming
+      await user.click(screen.getByRole("button", { name: "Mark secured: incoming" }));
 
-      // Verify single-step flow: directly updates to Delivered status
+      // Verify single-step flow: directly updates to Delivered status, incoming
       expect(mockOnUpdateStatus).toHaveBeenCalledTimes(1);
       expect(mockOnUpdateStatus).toHaveBeenCalledWith(
         order.id,
         OrderStatus.Delivered,
+        "incoming",
       );
     });
   });
